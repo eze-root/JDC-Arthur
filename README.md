@@ -35,6 +35,9 @@ Linux CI 还会在独立网络命名空间中检查真实 nftables 语法，并�
 
 ## 文档
 
+- [在线文档](https://eze-root.github.io/JDC-Arthur/)
+- [固件直接下载页](https://eze-root.github.io/JDC-Arthur/downloads.html)
+- [改进记录](https://eze-root.github.io/JDC-Arthur/devs/changelog.html)
 - [连接、存储、升级和实机验收](docs/devs/arthur-operations.md)
 - [sing-box 配置、更新、重启和恢复](docs/devs/singbox-tproxy.md)
 - [三个固件档位的设计记录](docs/devs/firmware-profiles-plan.md)
