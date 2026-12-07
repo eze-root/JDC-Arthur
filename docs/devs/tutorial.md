@@ -1,6 +1,8 @@
 # 京东云亚瑟刷机与实机调试
 
-适用设备为京东云无线宝 AX1800 Pro，铭牌型号 `RE-SS-01`。本仓库两份亚瑟配置的构建目标都是 `qualcommax/ipq60xx` 下的 `jdcloud_re-ss-01`。铭牌为 `RE-SP-01B` 或其他型号时，请使用对应设备的固件。
+连接、存储、编译与升级的完整流程见[运维手册](arthur-operations.md)。本文聚焦刷机前确认与首轮实机验收。
+
+适用设备为京东云无线宝 AX1800 Pro，铭牌型号 `RE-SS-01`。本仓库三套亚瑟固件（基础版、sing-box IPv4 客户端版、sing-box 双栈客户端版）的构建目标都是 `qualcommax/ipq60xx` 下的 `jdcloud_re-ss-01`。铭牌为 `RE-SP-01B` 或其他型号时，请使用对应设备的固件。
 
 ## 1. 隔离接线并确认设备状态
 
@@ -37,7 +39,7 @@ route -n get 192.168.1.1
 
 ## 3. 获取镜像、校验和备份
 
-- 实机首轮用普通 Wi-Fi 构建验证有线和 Wi-Fi 基线。需要验证 Wi-Fi 上联或透明代理时，再使用 TProxy 构建。通过发行页对应的 Actions 构建记录核对项目提交、源码版本和产物文件名。[普通 Wi-Fi 构建](https://github.com/eze-root/JDC-Arthur/releases/tag/IPQ60XX-JD1800-6.12-WIFI) · [TProxy 构建](https://github.com/eze-root/JDC-Arthur/releases/tag/IPQ60XX-JD1800-6.12-WIFI-TPROXY)
+- 实机首轮用基础版验证有线和 Wi-Fi 基线，需要验证透明代理时再使用 sing-box 版本。固件默认在 Actions 运行的 Artifacts 中提供，勾选 `publish_release` 时才同步到发行页；通过产物中的 `config-commit.txt`、`source-commit.txt` 和 `build.config` 核对项目提交、源码版本和配置。[基础版](https://github.com/eze-root/JDC-Arthur/releases/tag/IPQ60XX-JD1800-6.12-WIFI) · [sing-box IPv4](https://github.com/eze-root/JDC-Arthur/releases/tag/IPQ60XX-JD1800-6.12-SINGBOX-IPV4) · [sing-box 双栈](https://github.com/eze-root/JDC-Arthur/releases/tag/IPQ60XX-JD1800-6.12-SINGBOX-DUALSTACK)
 - 在 Mac 用 `shasum -a 256 /path/to/image.bin` 计算具体镜像的哈希，再和同一构建的 `sha256sums` 中该文件的记录对照。可同时保存 `build.config`、`version.buildinfo` 和 `feeds.buildinfo`（构建有提供时）。
 - 已有 OpenWrt 时，在 LuCI 的「系统 → 备份/升级」下载配置备份，确认备份已在电脑保存且能打开。另行保存需要保留的数据和旧镜像。配置备份只覆盖指定文件，设备的校准数据和分区级恢复资料需按对应设备的备份流程处理。备份可能包含 Wi-Fi 密码和密钥，请留在本地。[OpenWrt 升级与备份](https://openwrt.org/docs/guide-user/installation/generic.sysupgrade)
 - 通过运行中的 OpenWrt 升级时，将校验过的 `sysupgrade.bin` 上传到路由器 `/tmp`，在路由器运行 `sysupgrade -T /tmp/实际镜像文件名.bin`。测试失败时，记录报错并核对机型、镜像和分区。测试通过后按确认过的路径在 LuCI 执行升级。首次验证本项目的出厂配置时，备份后取消「保留配置」，让新固件使用它自己的默认值。[OpenWrt sysupgrade 命令说明](https://openwrt.org/docs/techref/sysupgrade)
@@ -51,7 +53,7 @@ route -n get 192.168.1.1
 | 3. Wi-Fi | AP 客户端能拿到地址并访问所需网络。按需求检查两条频段和 Wi-Fi 上联。 | `iw dev`、`ifstatus wwan`（使用独立的 `wwan` 时）、`logread -e netifd`。 |
 | 4. TProxy | 基础路由通过后，再验证代理启动、流量接管和停止后的连通性。 | `uci get singbox.main.enabled`、`logread -e sing-box`、`ip rule show`、`ip route show table 100`。[TProxy 配置](singbox-tproxy.md) |
 
-刷完本项目固件时先保持 WAN 空置。当前仓库的 WAN 防火墙区域默认允许入站，Dropbear 允许 root 密码登录，构建脚本也尝试启用网页终端自动登录。先换掉默认密码，确认管理服务的监听范围和 WAN 防火墙策略，再接入上游。默认 LAN 地址为 `192.168.1.1`，初始账号参见[项目 README](https://github.com/eze-root/JDC-Arthur#项目说明-)。
+刷完本项目固件时先保持 WAN 空置。WAN 入站默认拒绝，但 Dropbear 允许 root 密码登录，首次登录后先设置 root 密码和无线 SSID/密码，再接入上游。默认 LAN 地址为 `192.168.1.1`。
 
 每一步先记录固件文件名和 SHA-256、项目提交、设备型号和内存版本、启动方式、LAN/WAN 网段、预期结果和实际结果。遇到故障，保留第一条错误和对应日志，下一次只改动一项设置。
 
@@ -62,8 +64,12 @@ route -n get 192.168.1.1
 | 镜像或包版本不同 | `.github/workflows/0-JD1800.yml`、`.github/workflows/0-JD1800-TPROXY.yml`、`configs/0-jd1800*.config`、`diy-jd1800.sh` |
 | LAN/WAN 接口、默认路由或隔离异常 | `files/etc/config/network`、`files/etc/config/firewall` |
 | SSH 登录异常 | `files/etc/config/dropbear` |
-| 代理未启动或流量未进入代理 | `files/etc/config/singbox`、`files/etc/init.d/sing-box`、`files/etc/sbox/` |
+| 代理未启动或流量未进入代理 | `files/etc/config/singbox`、`files/etc/init.d/sing-box`、`files/etc/sbox/`、`scripts/prepare-arthur.sh` |
 
-## 附录：仅用作有线 AP
+## 附录：纯 AP 模式与代理路由模式
 
-完成基本连通性测试后，如要把亚瑟用作有线 AP，将 LAN 管理地址设在上游子网，并选用一个预留或未占用的地址。例如上游网关为 `192.168.123.1`，可将 AP 管理地址设为 `192.168.123.5/24`，网关和 DNS 指向上游。关闭 AP 上的 LAN DHCP 服务，IPv6 RA 和 DHCPv6 由上游统一提供时，也关闭 AP 对应的通告与服务。应用后使用新管理地址验证，再将上游网线接到已桥接的 LAN 口，由上游负责给客户端分配地址。
+纯 AP 用于无线接入与二层桥接，管理 IP 应在上级 LAN 内且避开 DHCP 地址池，DHCP 服务通常由上级承担。例如上游网关为 `192.168.123.1`，可将 AP 管理地址设为 `192.168.123.5/24`，网关和 DNS 指向上游。关闭 AP 上的 LAN DHCP 服务，IPv6 RA 和 DHCPv6 由上游统一提供时，也关闭 AP 对应的通告与服务。应用后使用新管理地址验证，再将上游网线接到已桥接的 LAN 口。
+
+不要直接删除全部非 LAN 接口；先记录现状，并保留管理通道。电脑直连已关闭 DHCP 的 AP 时，可能需要临时静态 IP，这也是出现 169.254.x.x 的原因之一。
+
+如果需要本机为客户端执行透明代理，客户端流量必须实际经过本机的路由路径。主路由模式应保留本机 LAN DHCP；纯 AP 并不自动满足这个条件。详见 [sing-box 配置](singbox-tproxy.md)。
