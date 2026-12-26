@@ -19,7 +19,7 @@
 | 活动 JSON | `/mnt/mmcblk0p27/sing-box/config/config.json` |
 | 状态和缓存 | `/mnt/mmcblk0p27/sing-box/state` |
 
-固件包含固定版本的 `/usr/bin/sing-box` 作为兼容种子；首次启动只复制一次，实际服务运行数据分区副本。该种子由 CI 从 SagerNet 官方 `v1.13.21` 的 `sing-box_1.13.21_openwrt_aarch64_cortex-a53.ipk` 中提取，下载附件必须匹配 SHA-256 `104e2541d4380e5bc97feae860cd2af9a1817eba2d75304c779b04a788047f6a`。构建不会安装 sing-box feeds 包，也不会在设备上通过 APK/IPK 包管理器安装核心。SagerNet 通用 Linux arm64 包依赖 glibc，不能用于本机 musl 系统。
+固件包含固定版本的 `/usr/bin/sing-box` 作为兼容种子；首次启动只复制一次，实际服务运行数据分区副本。该种子由 CI 从 SagerNet 官方 `v1.14.11` 的 `sing-box_1.14.11_openwrt_aarch64_cortex-a53.ipk` 中提取，下载附件必须匹配 SHA-256 `922288b16e93d7482f023bafa6641ff5195a35205bef62cb5d99061dc9b62870`。构建不会安装 sing-box feeds 包，也不会在设备上通过 APK/IPK 包管理器安装核心。SagerNet 通用 Linux arm64 包依赖 glibc，不能用于本机 musl 系统。
 
 本项目服务明确读取 `/etc/config/singbox`（没有连字符）以及上表的数据分区路径。官方附件只用于提取核心，其示例配置不会写入固件。
 
@@ -69,9 +69,13 @@ ip -6 route show table 100
 
 包装程序只有在 IPv4 端口 9898（以及双栈版 IPv6 端口 9899）的 TCP、UDP 监听都属于当前 sing-box PID 后，才创建 nftables 和策略路由。mark 为 100，路由表为 100，优先级为 10000；发现与其他 PBR/代理冲突会拒绝启动。
 
-## 3. 手工导入私人 JSON
+此外，当 `singbox.main.dns_redirect='1'`（默认值）且 sing-box 实际在 `127.0.0.1:1053` 上提供 UDP DNS 监听（例如校园 VPS 配置的 `dns-in`）时，包装程序会调用 `/usr/libexec/singbox-dns-sync apply`，自动记录并切换 `dnsmasq` 上游到 `127.0.0.1#1053`（`noresolv=1`、`cachesize=0`）。使用出厂直连兜底模板（无 1053 监听）或停止服务时，`singbox-dns-sync restore` 会自动还原此前的 `dnsmasq` 设置，不会导致路由器断解析。
 
-配置必须与所选 profile 的监听匹配。IPv4 版至少提供 `0.0.0.0:9898` 的 TProxy TCP/UDP 入站；双栈版还需提供 `[::1]:9899`。不指定 inbound 的 `network` 可同时监听 TCP 和 UDP。
+## 3. 手工导入私人 JSON（支持网页拖拽或 CLI）
+
+最便捷的方式是在 LuCI **「服务 → Sing-box → 概览与配置」** 的 **「上传 JSON 配置」** 卡片中直接拖拽上传 `openwrt-campus.json` 或 `config.json`，后端会自动校验、0600 原子安装并重启生效。完整上手流程参见 [实验室刷机与上手指南](lab-flash-and-setup.md)。
+
+CLI 等价导入方式如下。配置必须与所选 profile 的监听匹配：IPv4 版至少提供 `0.0.0.0:9898` 的 TProxy TCP/UDP 入站；双栈版还需提供 `[::1]:9899`。不指定 inbound 的 `network` 可同时监听 TCP 和 UDP。
 
 将文件上传到 RAM 临时目录，例如 `/tmp/singbox-upload.json`，然后运行：
 

@@ -29,6 +29,10 @@ start_service() {
     procd_close_instance
 }
 
+stop_service() {
+    [ ! -x /usr/libexec/singbox-dns-sync ] || /usr/libexec/singbox-dns-sync restore || true
+}
+
 service_triggers() {
     procd_add_reload_trigger singbox
 }

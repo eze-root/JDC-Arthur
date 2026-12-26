@@ -12,8 +12,8 @@ on:
         description: Firmware profile to build
         required: false
         type: choice
-        options: [all, singbox-ipv4, singbox-dualstack]
-        default: all
+        options: [singbox-dualstack, singbox-ipv4, all]
+        default: singbox-dualstack
   push:
     branches:
       - main
@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: ${{ fromJSON(inputs.profile == 'singbox-ipv4' && '["singbox-ipv4"]' || inputs.profile == 'singbox-dualstack' && '["singbox-dualstack"]' || '["singbox-ipv4","singbox-dualstack"]') }}
+        profile: ${{ fromJSON(github.event_name == 'push' && '["singbox-dualstack"]' || inputs.profile == 'singbox-ipv4' && '["singbox-ipv4"]' || inputs.profile == 'all' && '["singbox-ipv4","singbox-dualstack"]' || '["singbox-dualstack"]') }}
     env:
       FIRMWARE_PROFILE: ${{ matrix.profile }}
       FIRMWARE_TAG: ${{ matrix.profile == 'singbox-ipv4' && 'IPQ60XX-JD1800-6.12-SINGBOX-IPV4' || 'IPQ60XX-JD1800-6.12-SINGBOX-DUALSTACK' }}
@@ -171,6 +171,7 @@ jobs:
         cp "$OPENWRT_PATH/package/network/services/odhcpd/Makefile" odhcpd-source.txt
         cp "$GITHUB_WORKSPACE/docs/devs/singbox-tproxy.md" singbox-guide.md
         cp "$GITHUB_WORKSPACE/docs/devs/arthur-operations.md" arthur-operations.md
+        cp "$GITHUB_WORKSPACE/docs/devs/lab-flash-and-setup.md" lab-flash-and-setup.md
         cp "$OPENWRT_PATH/files/usr/share/singbox/core-version.txt" sing-box-core.txt
         printf '%s\n' "$FIRMWARE_PROFILE" > firmware-profile.txt
         echo "FIRMWARE_PATH=$PWD" >> $GITHUB_ENV

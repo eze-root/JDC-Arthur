@@ -2,10 +2,10 @@
 # Install the pinned SagerNet OpenWrt/musl core into a prepared firmware overlay.
 set -eu
 
-VERSION=1.13.21
+VERSION=1.14.11
 ARCH=aarch64_cortex-a53
 IPK="sing-box_${VERSION}_openwrt_${ARCH}.ipk"
-IPK_SHA256=104e2541d4380e5bc97feae860cd2af9a1817eba2d75304c779b04a788047f6a
+IPK_SHA256=922288b16e93d7482f023bafa6641ff5195a35205bef62cb5d99061dc9b62870
 URL="https://github.com/SagerNet/sing-box/releases/download/v${VERSION}/${IPK}"
 
 [ "$#" = 1 ] || { echo 'Usage: install-official-sing-box.sh /path/to/openwrt/files' >&2; exit 2; }

@@ -8,7 +8,10 @@ sbox_validate && sbox_check || exit 1
 child=
 cleanup() {
     trap '' INT TERM
-    # Stop intercepting before waiting for the core to shut down.
+    # Restore DNS and stop intercepting before waiting for the core to shut down.
+    if [ -x /usr/libexec/singbox-dns-sync ]; then
+        /usr/libexec/singbox-dns-sync restore || true
+    fi
     [ "$MODE" != tproxy ] || /etc/sbox/sbox_tproxy_stop.sh
     if [ -n "$child" ]; then
         kill "$child" 2>/dev/null
@@ -88,6 +91,9 @@ if [ "$MODE" = tproxy ]; then
     done
     [ "$ready" = 1 ] || { sbox_error 'TCP/UDP TProxy listeners not ready'; exit 1; }
     /etc/sbox/sbox_tproxy_start.sh || exit 1
+    if [ -x /usr/libexec/singbox-dns-sync ]; then
+        /usr/libexec/singbox-dns-sync apply || sbox_error 'DNS redirect sync failed; continuing without dnsmasq override'
+    fi
 fi
 
 wait "$child"

@@ -241,7 +241,7 @@ make -j"$(nproc)"
 
 prepare 使用显式覆盖文件白名单，拒绝符号链接、额外 JSON 和已存在的目标 `files/`；base 会移除全部 sing-box 运行文件。checker 在 `make defconfig` 后确认设备、IPv6、PPPoE、ext4 和相应代理包仍被选中。
 
-构建产物保留 `sha256sums`、`build.config`、`source-commit.txt`、`sing-box-core.txt`、profile 标识和操作文档。代理工作流固定下载并校验 SagerNet 官方 `v1.13.21` OpenWrt `aarch64_cortex-a53` 核心。手动运行工作流默认只上传 Actions Artifact；只有明确勾选 `publish_release` 才创建 GitHub Release。构建入口已从失效的 `LiBwrt/openwrt-6.x:main-nss` 迁到当前 `LiBwrt/LibWrt:25.12-nss`；源码及其他 feeds 仍跟随上游分支，稳定版本验收后再固定具体提交。
+构建产物保留 `sha256sums`、`build.config`、`source-commit.txt`、`sing-box-core.txt`、profile 标识以及刷机与操作文档（含 `lab-flash-and-setup.md`）。代理工作流固定下载并校验 SagerNet 官方 `v1.14.11` OpenWrt `aarch64_cortex-a53` 核心，并默认内置精简 Argon 主题与 Sing-box 可视化仪表盘（支持 `dns_redirect` 自动管理 `dnsmasq` 转发）。手动运行工作流默认只上传 Actions Artifact；只有明确勾选 `publish_release` 才创建 GitHub Release。推送到 `main` 时代理工作流默认仅构建主推的 `singbox-dualstack` 档位；完整实验室刷机流程见 [实验室刷机与上手指南](lab-flash-and-setup.md)。
 
 ## 7. 升级
 

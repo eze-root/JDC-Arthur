@@ -9,6 +9,7 @@ JDC-Arthur 文档
    :caption: 使用与下载
 
    downloads.md
+   devs/lab-flash-and-setup.md
    devs/arthur-operations.md
    devs/singbox-tproxy.md
    devs/tutorial.md

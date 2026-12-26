@@ -12,6 +12,7 @@ const quote = s => "'" + s.replaceAll("'", "'\\''") + "'";
 const source = p => fs.readFileSync(path.join(repo, p), 'utf8').replaceAll('\r\n', '\n');
 const runtime = [
   'usr/lib/singbox/common.sh', 'usr/libexec/singbox-run',
+  'usr/libexec/singbox-dns-sync',
   'etc/sbox/sbox_tproxy_start.sh', 'etc/sbox/sbox_tproxy_stop.sh',
   'usr/sbin/singbox-install-config', 'usr/sbin/singbox-install-core',
   'usr/sbin/singbox-update-config'
@@ -62,6 +63,7 @@ config_get() {
         enabled) value=1 ;;
         mode) value="\${TEST_MODE:-tproxy}" ;;
         client_ipv6) value="\${TEST_IPV6:-0}" ;;
+        dns_redirect) value="\${TEST_DNS_REDIRECT:-1}" ;;
         tproxy_port) value="\${TEST_PORT:-9898}" ;;
         tproxy_port6) value="\${TEST_PORT6:-9899}" ;;
         route_table) value="\${TEST_TABLE:-100}" ;;
@@ -114,7 +116,15 @@ case "$1" in
     -f) [ "\${TEST_APPLY_FAIL:-0}" != 1 ] || exit 1; touch "$TEST_ROOT/table" ;;
 esac
 `);
-  write('bin/ss', '#!/bin/sh\n[ "${TEST_READY:-0}" = 1 ] && [ -f "$TEST_ROOT/core-pid" ] && echo "users: pid=$(cat "$TEST_ROOT/core-pid"),"\nexit 0\n');
+  write('bin/ss', `#!/bin/sh
+if [ "\${TEST_DNS_READY:-0}" = 1 ]; then
+    case "$*" in
+        *1053*) echo "UNCONN 0 0 127.0.0.1:1053 0.0.0.0:*"; exit 0 ;;
+    esac
+fi
+[ "\${TEST_READY:-0}" = 1 ] && [ -f "$TEST_ROOT/core-pid" ] && echo "users: pid=$(cat "$TEST_ROOT/core-pid"),"
+exit 0
+`);
   write('bin/curl', `#!/bin/sh
 output=
 while [ "$#" -gt 0 ]; do
@@ -149,11 +159,13 @@ esac
 
 test('shell syntax parses for router and build scripts', () => {
   const list = [...runtime.map(p => 'files/' + p), 'files/etc/init.d/sing-box',
-    'files/etc/init.d/sing-box-update', 'files/etc/uci-defaults/98-arthur-profile',
-    'files/etc/uci-defaults/99-singbox', 'files/usr/sbin/arthur-diagnose',
+    'files/etc/init.d/sing-box-update', 'files/etc/uci-defaults/97-arthur-theme',
+    'files/etc/uci-defaults/98-arthur-profile', 'files/etc/uci-defaults/99-singbox',
+    'files/etc/sbox/sbox_tproxy.sh', 'files/etc/sbox/sbox_tun.sh',
+    'files/usr/sbin/arthur-diagnose', 'diy-jd1800.sh',
     'scripts/prepare-arthur.sh', 'scripts/install-official-sing-box.sh',
     'scripts/check-arthur-config.sh', 'scripts/configure-ipv4-wifi.sh',
-    'scripts/configure-ipv6-client-return.sh'];
+    'scripts/configure-ipv6-client-return.sh', 'scripts/configure-singbox-dns-forwarding.sh'];
   for (const p of list) {
     const result = spawnSync(shell, ['-n'], { input: source(p), encoding: 'utf8' });
     assert.equal(result.status, 0, p + ': ' + result.stderr);
@@ -411,19 +423,26 @@ test('overlay preparation permits public files and blocks private data', t => {
     fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replaceAll('\r\n', '\n'));
   }
   f.write('build/include/toplevel.mk', '# fixture');
-  const result = f.run('project/scripts/prepare-arthur.sh', [f.root + '/build', 'singbox-ipv4']);
+  const result = f.run('project/scripts/prepare-arthur.sh', [f.root + '/build', 'singbox-dualstack']);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(fs.existsSync(f.root + '/build/files/usr/libexec/singbox-run'), true);
-  assert.equal(fs.readFileSync(f.root + '/build/files/etc/arthur-profile', 'utf8'), 'singbox-ipv4\n');
+  for (const expected of [
+    'etc/uci-defaults/97-arthur-theme',
+    'usr/libexec/singbox-run',
+    'usr/libexec/singbox-dns-sync',
+    'usr/lib/lua/luci/view/singbox/dashboard.htm',
+    'www/luci-static/resources/singbox/dashboard.css',
+    'www/luci-static/resources/singbox/dashboard.js'
+  ]) assert.equal(fs.existsSync(f.root + '/build/files/' + expected), true, expected);
+  assert.equal(fs.readFileSync(f.root + '/build/files/etc/arthur-profile', 'utf8'), 'singbox-dualstack\n');
   // Existing destination must be inspected instead of merged.
-  assert.notEqual(f.run('project/scripts/prepare-arthur.sh', [f.root + '/build', 'singbox-ipv4']).status, 0);
+  assert.notEqual(f.run('project/scripts/prepare-arthur.sh', [f.root + '/build', 'singbox-dualstack']).status, 0);
   f.write('other/include/toplevel.mk', '# fixture');
   f.write('project/files/etc/sbox/config.json', 'PRIVATE fixture only');
-  assert.notEqual(f.run('project/scripts/prepare-arthur.sh', [f.root + '/other', 'singbox-ipv4']).status, 0);
+  assert.notEqual(f.run('project/scripts/prepare-arthur.sh', [f.root + '/other', 'singbox-dualstack']).status, 0);
   assert.equal(fs.existsSync(f.root + '/other/files'), false);
 });
 
-test('base overlay removes every sing-box runtime file', t => {
+test('base overlay removes every sing-box runtime file while keeping theme defaults', t => {
   const f = fixture(t);
   fs.cpSync(path.join(repo, 'files'), f.root + '/project/files', { recursive: true });
   f.write('project/scripts/prepare-arthur.sh', source('scripts/prepare-arthur.sh'));
@@ -433,11 +452,16 @@ test('base overlay removes every sing-box runtime file', t => {
   assert.equal(fs.readFileSync(f.root + '/base/files/etc/arthur-profile', 'utf8'), 'base\n');
   for (const item of [
     'etc/config/singbox', 'etc/init.d/sing-box', 'etc/init.d/sing-box-update',
-    'usr/lib/singbox/common.sh', 'usr/libexec/singbox-run',
+    'usr/lib/singbox/common.sh', 'usr/libexec/singbox-run', 'usr/libexec/singbox-dns-sync',
     'usr/sbin/singbox-install-config', 'usr/sbin/singbox-install-core',
-    'usr/sbin/singbox-update-config', 'usr/share/singbox/direct-ipv4.json'
+    'usr/sbin/singbox-update-config', 'usr/share/singbox/direct-ipv4.json',
+    'usr/lib/lua/luci/controller/singbox.lua', 'usr/lib/lua/luci/model/cbi/singbox.lua',
+    'usr/lib/lua/luci/view/singbox/dashboard.htm',
+    'www/luci-static/resources/singbox/dashboard.css',
+    'www/luci-static/resources/singbox/dashboard.js'
   ]) assert.equal(fs.existsSync(f.root + '/base/files/' + item), false, item);
   assert.equal(fs.existsSync(f.root + '/base/files/etc/config/fstab'), true);
+  assert.equal(fs.existsSync(f.root + '/base/files/etc/uci-defaults/97-arthur-theme'), true);
 });
 
 test('required package checks distinguish base and proxy profiles', t => {
@@ -448,9 +472,9 @@ test('required package checks distinguish base and proxy profiles', t => {
   const proxy = f.write('proxy.config', source('configs/0-jd1800-tproxy.config'));
   f.write('overlay/usr/bin/sing-box', 'official core fixture');
   f.write('overlay/usr/share/singbox/core-version.txt', `source=SagerNet/sing-box
-release=v1.13.21
-asset=sing-box_1.13.21_openwrt_aarch64_cortex-a53.ipk
-asset_sha256=104e2541d4380e5bc97feae860cd2af9a1817eba2d75304c779b04a788047f6a
+release=v1.14.11
+asset=sing-box_1.14.11_openwrt_aarch64_cortex-a53.ipk
+asset_sha256=922288b16e93d7482f023bafa6641ff5195a35205bef62cb5d99061dc9b62870
 architecture=aarch64_cortex-a53
 `);
   const overlay = f.root + '/overlay';
@@ -465,20 +489,40 @@ architecture=aarch64_cortex-a53
     .replace('CONFIG_PACKAGE_nftables-json=y', 'CONFIG_PACKAGE_nftables=y'));
   assert.notEqual(f.run('check.sh', [virtual, 'singbox-dualstack', overlay]).status, 0,
     'A virtual package name must not satisfy the installed nft requirement');
+  const bloated = f.write('bloated.config', source('configs/0-jd1800-tproxy.config') + '\nCONFIG_PACKAGE_dockerd=m\n');
+  assert.notEqual(f.run('check.sh', [bloated, 'singbox-dualstack', overlay]).status, 0,
+    'Bloat packages must fail config verification');
+  const noArgon = f.write('noargon.config', source('configs/0-jd1800-tproxy.config')
+    .replace('CONFIG_PACKAGE_luci-theme-argon=y', '# CONFIG_PACKAGE_luci-theme-argon is not set'));
+  assert.notEqual(f.run('check.sh', [noArgon, 'singbox-dualstack', overlay]).status, 0,
+    'Missing Argon theme must fail config verification');
   fs.rmSync(f.root + '/overlay/usr/bin/sing-box');
   assert.notEqual(f.run('check.sh', [proxy, 'singbox-ipv4', overlay]).status, 0);
 });
 
-test('proxy firmware pins the official SagerNet OpenWrt core', () => {
+test('proxy firmware pins the official SagerNet v1.14.11 core and strips bloat', () => {
   const installer = source('scripts/install-official-sing-box.sh');
-  assert.match(installer, /VERSION=1\.13\.21/);
+  assert.match(installer, /VERSION=1\.14\.11/);
   assert.match(installer, /ARCH=aarch64_cortex-a53/);
-  assert.match(installer, /104e2541d4380e5bc97feae860cd2af9a1817eba2d75304c779b04a788047f6a/);
+  assert.match(installer, /922288b16e93d7482f023bafa6641ff5195a35205bef62cb5d99061dc9b62870/);
   assert.match(installer, /github\.com\/SagerNet\/sing-box\/releases\/download/);
-  assert.doesNotMatch(source('configs/0-jd1800-tproxy.config'), /CONFIG_PACKAGE_sing-box=y/);
+  const cfg = source('configs/0-jd1800-tproxy.config');
+  assert.doesNotMatch(cfg, /^CONFIG_PACKAGE_sing-box=y$/m);
+  assert.match(cfg, /^CONFIG_PACKAGE_luci-theme-argon=y$/m);
+  assert.match(cfg, /^CONFIG_PACKAGE_luci-i18n-argon-config-zh-cn=y$/m);
+  assert.doesNotMatch(cfg, /^CONFIG_PACKAGE_luci-app-argon-config=(y|m)$/m);
+  for (const bloat of [
+    'luci-app-vlmcsd', 'luci-app-upnp', 'luci-app-wol', 'luci-app-sqm', 'luci-app-ttyd',
+    'docker', 'dockerd', 'docker-compose', 'containerd', 'luci-app-dockerman',
+    'luci-app-samba4', 'avahi-dbus-daemon', 'wsdd2', 'coremark', 'iperf3', 'ttyd',
+    'tmux', 'htop', 'fdisk', 'usbmuxd', 'kmod-wireguard', 'kmod-usb-storage'
+  ]) {
+    assert.doesNotMatch(cfg, new RegExp(`^CONFIG_PACKAGE_${bloat}=(y|m)$`, 'm'), `Bloat present: ${bloat}`);
+  }
   const workflow = source('.github/workflows/0-JD1800-TPROXY.yml');
   assert.match(workflow, /install-official-sing-box\.sh/);
   assert.match(workflow, /sing-box-core\.txt/);
+  assert.match(workflow, /lab-flash-and-setup\.md/);
 });
 
 test('WeChat DNS correction preserves private nodes and is repeatable', t => {
@@ -813,4 +857,146 @@ test('Global mode proxies public traffic and DNS while retaining campus and loca
   const badPath = f.write('global-bad.json', JSON.stringify(bad));
   assert.notEqual(run(badPath, f.root + '/global-invalid.json').status, 0);
   assert.equal(fs.existsSync(f.root + '/global-invalid.json'), false);
+});
+
+
+test('dns_redirect auto-applies when 127.0.0.1:1053 listens, skips fallback, and restores cleanly', t => {
+  const f = fixture(t);
+  f.vars.TEST_NODE = process.execPath;
+  f.write('bin/uci', '#!/bin/sh\nexec "$TEST_NODE" "$TEST_ROOT/uci.cjs" "$@"\n');
+  f.write('uci.cjs', `
+const fs = require('node:fs');
+const file = process.env.TEST_ROOT + '/uci.json';
+const state = JSON.parse(fs.readFileSync(file, 'utf8'));
+const args = process.argv.slice(2).filter(x => x !== '-q');
+const cmd = args[0];
+const arg = args.slice(1).join(' ');
+if (cmd === 'get') {
+  const v = state[arg];
+  if (v === undefined) process.exit(1);
+  process.stdout.write((Array.isArray(v) ? v.join(' ') : String(v)) + '\\n');
+} else if (cmd === 'set') {
+  const eq = arg.indexOf('=');
+  state[arg.slice(0, eq)] = arg.slice(eq + 1).replace(/^'|'$/g, '');
+  fs.writeFileSync(file, JSON.stringify(state));
+} else if (cmd === 'add_list') {
+  const eq = arg.indexOf('=');
+  const k = arg.slice(0, eq);
+  const v = arg.slice(eq + 1).replace(/^'|'$/g, '');
+  if (!Array.isArray(state[k])) state[k] = state[k] ? [state[k]] : [];
+  state[k].push(v);
+  fs.writeFileSync(file, JSON.stringify(state));
+} else if (cmd === 'delete') {
+  delete state[arg];
+  fs.writeFileSync(file, JSON.stringify(state));
+} else if (cmd === 'commit') {
+  // no-op
+}
+`);
+  f.write('etc/init.d/dnsmasq', `#!/bin/sh
+echo "dnsmasq $*" >> "$TEST_ROOT/events"
+[ "\${TEST_DNSMASQ_FAIL:-0}" != 1 ]
+`);
+  const readUci = () => JSON.parse(fs.readFileSync(f.root + '/uci.json', 'utf8'));
+  const stateFile = f.root + '/var/run/singbox-dns.state';
+
+  // 1. Direct fallback (no 127.0.0.1:1053 listener) must be a complete no-op.
+  f.write('uci.json', JSON.stringify({
+    'dhcp.@dnsmasq[0].server': ['223.5.5.5', '192.0.0.33'],
+    'dhcp.@dnsmasq[0].cachesize': '150'
+  }));
+  f.vars.TEST_DNS_READY = '0';
+  assert.equal(f.run('usr/libexec/singbox-dns-sync', ['apply']).status, 0);
+  assert.equal(fs.existsSync(stateFile), false);
+  assert.deepEqual(readUci()['dhcp.@dnsmasq[0].server'], ['223.5.5.5', '192.0.0.33']);
+  assert.equal(readUci()['dhcp.@dnsmasq[0].noresolv'], undefined);
+  assert.equal(f.events(), '');
+
+  // 2. When 127.0.0.1:1053 IS listening, apply switches dnsmasq and saves state.
+  f.vars.TEST_DNS_READY = '1';
+  const applyRes = f.run('usr/libexec/singbox-dns-sync', ['apply']);
+  assert.equal(applyRes.status, 0, applyRes.stderr);
+  assert.equal(fs.existsSync(stateFile), true);
+  let u = readUci();
+  assert.equal(u['dhcp.@dnsmasq[0].noresolv'], '1');
+  assert.deepEqual(u['dhcp.@dnsmasq[0].server'], ['127.0.0.1#1053']);
+  assert.equal(u['dhcp.@dnsmasq[0].cachesize'], '0');
+  assert.equal((f.events().match(/dnsmasq restart/g) || []).length, 1);
+
+  // 3. Repeated apply is idempotent (no extra dnsmasq restart).
+  assert.equal(f.run('usr/libexec/singbox-dns-sync', ['apply']).status, 0);
+  assert.equal((f.events().match(/dnsmasq restart/g) || []).length, 1);
+
+  // 4. Restore recovers exact previous settings and removes state file.
+  const restoreRes = f.run('usr/libexec/singbox-dns-sync', ['restore']);
+  assert.equal(restoreRes.status, 0, restoreRes.stderr);
+  assert.equal(fs.existsSync(stateFile), false);
+  u = readUci();
+  assert.equal(u['dhcp.@dnsmasq[0].noresolv'], undefined);
+  assert.deepEqual(u['dhcp.@dnsmasq[0].server'], ['223.5.5.5', '192.0.0.33']);
+  assert.equal(u['dhcp.@dnsmasq[0].cachesize'], '150');
+
+  // 5. Failed dnsmasq restart rolls back immediately.
+  f.vars.TEST_DNSMASQ_FAIL = '1';
+  const failRes = f.run('usr/libexec/singbox-dns-sync', ['apply']);
+  assert.notEqual(failRes.status, 0);
+  assert.equal(fs.existsSync(stateFile), false);
+  u = readUci();
+  assert.equal(u['dhcp.@dnsmasq[0].noresolv'], undefined);
+  assert.deepEqual(u['dhcp.@dnsmasq[0].server'], ['223.5.5.5', '192.0.0.33']);
+  f.vars.TEST_DNSMASQ_FAIL = '0';
+
+  // 6. Pre-existing manual 127.0.0.1#1053 setup is respected and untouched on restore.
+  f.write('uci.json', JSON.stringify({
+    'dhcp.@dnsmasq[0].noresolv': '1',
+    'dhcp.@dnsmasq[0].server': ['127.0.0.1#1053'],
+    'dhcp.@dnsmasq[0].cachesize': '500'
+  }));
+  assert.equal(f.run('usr/libexec/singbox-dns-sync', ['apply']).status, 0);
+  assert.equal(fs.existsSync(stateFile), false);
+  assert.equal(f.run('usr/libexec/singbox-dns-sync', ['restore']).status, 0);
+  u = readUci();
+  assert.equal(u['dhcp.@dnsmasq[0].noresolv'], '1');
+  assert.deepEqual(u['dhcp.@dnsmasq[0].server'], ['127.0.0.1#1053']);
+  assert.equal(u['dhcp.@dnsmasq[0].cachesize'], '500');
+});
+
+test('dashboard JS passes Node syntax check and LuCI Lua passes security & syntax checks', () => {
+  const jsCheck = spawnSync(process.execPath,
+    ['--check', path.join(repo, 'files/www/luci-static/resources/singbox/dashboard.js')],
+    { encoding: 'utf8' });
+  assert.equal(jsCheck.status, 0, jsCheck.stderr);
+
+  const luaFiles = [
+    'files/usr/lib/lua/luci/controller/singbox.lua',
+    'files/usr/lib/lua/luci/model/cbi/singbox.lua'
+  ];
+  const luacBin = ['luac5.1', 'luac'].find(bin => spawnSync(bin, ['-v'], { encoding: 'utf8' }).status === 0);
+  for (const rel of luaFiles) {
+    const abs = path.join(repo, rel);
+    const code = source(rel);
+    if (luacBin) {
+      const res = spawnSync(luacBin, ['-p', abs], { encoding: 'utf8' });
+      assert.equal(res.status, 0, rel + ': ' + res.stderr);
+    }
+    // Structural Lua 5.1 safety checks (even when luac is absent on macOS)
+    assert.doesNotMatch(code, /\bgoto\b/, rel + ' uses Lua 5.2+ goto');
+    assert.doesNotMatch(code, /os\.execute|io\.popen/, rel + ' must not use shell-interpolating os.execute/io.popen');
+  }
+
+  const ctrl = source('files/usr/lib/lua/luci/controller/singbox.lua');
+  assert.match(ctrl, /sysauth\s*=\s*"root"/);
+  assert.match(ctrl, /sysauth_authenticator\s*=\s*"htmlauth"/);
+  assert.match(ctrl, /REQUEST_METHOD/);
+  assert.match(ctrl, /api_upload_config/);
+  assert.match(ctrl, /api_save_url/);
+  assert.match(ctrl, /api_save_switches/);
+  assert.match(ctrl, /api_diagnose/);
+  assert.match(ctrl, /api_logs/);
+  assert.match(ctrl, /has_config_url/);
+  assert.doesNotMatch(ctrl, /config_url\s*=\s*config_url/, 'Controller must never echo config_url to browser');
+  assert.doesNotMatch(ctrl, /secret\s*=\s*api\.secret/, 'Controller must never echo Clash API secret');
+
+  const cbi = source('files/usr/lib/lua/luci/model/cbi/singbox.lua');
+  assert.match(cbi, /"dns_redirect"/);
 });

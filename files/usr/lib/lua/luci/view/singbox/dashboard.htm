@@ -1,0 +1,258 @@
+<%+header%>
+<link rel="stylesheet" href="<%=resource%>/singbox/dashboard.css" />
+
+<div id="sb-app" class="sb-wrap"
+	data-api-base="<%=luci.dispatcher.build_url('admin', 'services', 'singbox')%>"
+	data-token="<%=token%>">
+
+	<!-- Hero Header -->
+	<section class="sb-card sb-hero">
+		<div class="sb-hero-main">
+			<div class="sb-hero-title-row">
+				<div class="sb-brand-icon" aria-hidden="true">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+						<path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+						<path d="M2 17l10 5 10-5"></path>
+						<path d="M2 12l10 5 10-5"></path>
+					</svg>
+				</div>
+				<div>
+					<h2 class="sb-title">Arthur 校园 IPv6 代理网关</h2>
+					<p class="sb-subtitle">JDCloud RE-SS-01 · IPv6 直连 VPS 透明代理网关（TProxy + 自动 DNS 接管）</p>
+				</div>
+			</div>
+			<div class="sb-badges">
+				<span id="sb-status-pill" class="sb-pill sb-pill-muted">
+					<span class="sb-dot"></span>
+					<span id="sb-status-text">正在获取状态...</span>
+				</span>
+				<span class="sb-pill sb-pill-info" title="内置官方 SagerNet 核心版本">核心 <strong id="sb-core-version">--</strong></span>
+				<span class="sb-pill sb-pill-neutral" title="固件档位">档位 <strong id="sb-profile-name">--</strong></span>
+			</div>
+		</div>
+
+		<div class="sb-hero-actions">
+			<button type="button" id="sb-btn-restart" class="sb-btn sb-btn-primary">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+				<span>重启服务</span>
+			</button>
+			<button type="button" id="sb-btn-toggle" class="sb-btn sb-btn-secondary">
+				<span id="sb-btn-toggle-label">停止服务</span>
+			</button>
+			<button type="button" id="sb-btn-check" class="sb-btn sb-btn-secondary">
+				<span>校验配置</span>
+			</button>
+			<button type="button" id="sb-btn-yacd" class="sb-btn sb-btn-outline" disabled>
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>
+				<span>打开 Yacd 面板</span>
+			</button>
+			<button type="button" id="sb-btn-refresh" class="sb-btn sb-btn-ghost" title="立即刷新状态">
+				<span>刷新</span>
+			</button>
+		</div>
+	</section>
+
+	<!-- Notification Banner -->
+	<div id="sb-banner" class="sb-banner sb-hidden" role="status" aria-live="polite">
+		<span id="sb-banner-text"></span>
+		<button type="button" id="sb-banner-close" class="sb-banner-close" aria-label="关闭">&times;</button>
+	</div>
+
+	<!-- 4 Live Status Metric Cards -->
+	<section class="sb-metrics-grid">
+		<article class="sb-card sb-metric">
+			<div class="sb-metric-head">
+				<span class="sb-metric-label">WAN IPv6 上联</span>
+				<span id="sb-m-wan6-badge" class="sb-tag sb-tag-muted">检测中</span>
+			</div>
+			<div id="sb-m-wan6-addr" class="sb-metric-value sb-mono">--</div>
+			<div id="sb-m-wan6-sub" class="sb-metric-sub">等待查询 wan6 默认路由...</div>
+		</article>
+
+		<article class="sb-card sb-metric">
+			<div class="sb-metric-head">
+				<span class="sb-metric-label">TProxy 透明代理</span>
+				<span id="sb-m-tproxy-badge" class="sb-tag sb-tag-muted">检测中</span>
+			</div>
+			<div id="sb-m-tproxy-ports" class="sb-metric-value sb-mono">--</div>
+			<div id="sb-m-tproxy-sub" class="sb-metric-sub">监听网桥：--</div>
+		</article>
+
+		<article class="sb-card sb-metric">
+			<div class="sb-metric-head">
+				<span class="sb-metric-label">DNS 接管状态</span>
+				<span id="sb-m-dns-badge" class="sb-tag sb-tag-muted">检测中</span>
+			</div>
+			<div id="sb-m-dns-port" class="sb-metric-value sb-mono">--</div>
+			<div id="sb-m-dns-sub" class="sb-metric-sub">dnsmasq 转发：--</div>
+		</article>
+
+		<article class="sb-card sb-metric">
+			<div class="sb-metric-head">
+				<span class="sb-metric-label">数据分区与配置</span>
+				<span id="sb-m-storage-badge" class="sb-tag sb-tag-muted">检测中</span>
+			</div>
+			<div id="sb-m-storage-type" class="sb-metric-value">--</div>
+			<div id="sb-m-storage-sub" class="sb-metric-sub">/mnt/mmcblk0p27：--</div>
+		</article>
+	</section>
+
+	<!-- Main Operations: VPS Import + Quick Switches -->
+	<section class="sb-ops-grid">
+		<!-- VPS Config Import Card -->
+		<article class="sb-card sb-panel">
+			<div class="sb-panel-head">
+				<div>
+					<h3 class="sb-panel-title">VPS 配置导入</h3>
+					<p class="sb-panel-desc">支持上传本地 JSON（推荐）或绑定 HTTPS 私有配置链接，校验通过后原子替换并生效。</p>
+				</div>
+			</div>
+
+			<div class="sb-seg-tabs" role="tablist">
+				<button type="button" class="sb-seg-tab sb-active" data-import-tab="upload" role="tab" aria-selected="true">上传 JSON 配置（推荐）</button>
+				<button type="button" class="sb-seg-tab" data-import-tab="url" role="tab" aria-selected="false">HTTPS 配置链接</button>
+			</div>
+
+			<!-- Tab A: Upload JSON -->
+			<div id="sb-tab-upload" class="sb-tab-pane">
+				<div id="sb-dropzone" class="sb-dropzone" tabindex="0">
+					<input type="file" id="sb-file-input" accept=".json,application/json" class="sb-file-hidden" />
+					<div class="sb-drop-icon" aria-hidden="true">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+							<polyline points="17 8 12 3 7 8"></polyline>
+							<line x1="12" y1="3" x2="12" y2="15"></line>
+						</svg>
+					</div>
+					<div class="sb-drop-title">拖拽 <span class="sb-mono">openwrt-campus.json</span> / <span class="sb-mono">config.json</span> 到此处，或点击选择文件</div>
+					<div class="sb-drop-hint">适配 VPS 面板 <span class="sb-mono">/vps/openwrt-campus/</span> 导出的校园增强配置 · 浏览器预检 JSON 格式 · 服务端 0600 原子安装</div>
+				</div>
+
+				<div id="sb-file-meta" class="sb-file-meta sb-hidden">
+					<div class="sb-file-meta-info">
+						<strong id="sb-file-name">--</strong>
+						<span id="sb-file-info" class="sb-muted">--</span>
+					</div>
+					<button type="button" id="sb-file-clear" class="sb-btn sb-btn-ghost sb-btn-sm">移除</button>
+				</div>
+
+				<div class="sb-form-actions">
+					<button type="button" id="sb-btn-upload" class="sb-btn sb-btn-primary" disabled>上传并校验生效</button>
+				</div>
+			</div>
+
+			<!-- Tab B: HTTPS Config URL -->
+			<div id="sb-tab-url" class="sb-tab-pane sb-hidden">
+				<div class="sb-field">
+					<label for="sb-url-input" class="sb-label">HTTPS 私有配置链接</label>
+					<input type="password" id="sb-url-input" class="sb-input" autocomplete="new-password" placeholder="https://your-vps-panel.example/vps/openwrt-ipv6/..." />
+					<div id="sb-url-hint" class="sb-field-hint">适配 <span class="sb-mono">/vps/openwrt-ipv6/</span>。链接仅存于本机 UCI，页面不会回显明文。</div>
+				</div>
+
+				<label class="sb-check-row">
+					<input type="checkbox" id="sb-url-boot" checked />
+					<span>开机自动拉取更新（<span class="sb-mono">update_on_boot</span>）</span>
+				</label>
+
+				<div class="sb-form-actions">
+					<button type="button" id="sb-btn-save-url" class="sb-btn sb-btn-primary">保存并立即拉取生效</button>
+					<button type="button" id="sb-btn-clear-url" class="sb-btn sb-btn-danger-ghost" disabled>清除链接</button>
+				</div>
+			</div>
+		</article>
+
+		<!-- Quick Switches Card -->
+		<article class="sb-card sb-panel">
+			<div class="sb-panel-head">
+				<div>
+					<h3 class="sb-panel-title">核心开关</h3>
+					<p class="sb-panel-desc">常用代理与 DNS 选项，修改后即时生效；端口与路由表等参数见「高级设置」。</p>
+				</div>
+			</div>
+
+			<div class="sb-switch-list">
+				<label class="sb-switch-item">
+					<div class="sb-switch-text">
+						<span class="sb-switch-title">启用 Sing-box 服务</span>
+						<span class="sb-switch-desc">关闭后立即撤除 TProxy 规则并恢复直连</span>
+					</div>
+					<span class="sb-switch">
+						<input type="checkbox" id="sb-sw-enabled" />
+						<span class="sb-slider"></span>
+					</span>
+				</label>
+
+				<label class="sb-switch-item">
+					<div class="sb-switch-text">
+						<span class="sb-switch-title">代理客户端 IPv6</span>
+						<span class="sb-switch-desc">双栈档位接管 LAN IPv6（需配置 <span class="sb-mono">[::1]:9899</span>）</span>
+					</div>
+					<span class="sb-switch">
+						<input type="checkbox" id="sb-sw-ipv6" />
+						<span class="sb-slider"></span>
+					</span>
+				</label>
+
+				<label class="sb-switch-item">
+					<div class="sb-switch-text">
+						<span class="sb-switch-title">自动接管 LAN DNS</span>
+						<span class="sb-switch-desc">检测到 <span class="sb-mono">127.0.0.1:1053</span> 时自动切换 dnsmasq，停服自动还原</span>
+					</div>
+					<span class="sb-switch">
+						<input type="checkbox" id="sb-sw-dns" />
+						<span class="sb-slider"></span>
+					</span>
+				</label>
+			</div>
+
+			<div class="sb-form-actions">
+				<button type="button" id="sb-btn-save-switches" class="sb-btn sb-btn-primary sb-btn-full">保存并应用</button>
+			</div>
+		</article>
+	</section>
+
+	<!-- Diagnostics & Logs Card -->
+	<section class="sb-card sb-panel">
+		<div class="sb-panel-head sb-panel-head-row">
+			<div>
+				<h3 class="sb-panel-title">诊断与运行日志</h3>
+				<p class="sb-panel-desc">只读巡检输出不包含私人节点、密码或完整 UCI；日志仅展示最近 80 行。</p>
+			</div>
+			<div class="sb-seg-tabs sb-seg-tabs-compact" role="tablist">
+				<button type="button" class="sb-seg-tab sb-active" data-diag-tab="diagnose" role="tab">一键诊断</button>
+				<button type="button" class="sb-seg-tab" data-diag-tab="logs" role="tab">运行日志</button>
+			</div>
+		</div>
+
+		<div class="sb-console-bar">
+			<button type="button" id="sb-btn-run-diag" class="sb-btn sb-btn-secondary sb-btn-sm">运行一键诊断</button>
+			<button type="button" id="sb-btn-load-logs" class="sb-btn sb-btn-secondary sb-btn-sm sb-hidden">刷新运行日志</button>
+			<button type="button" id="sb-btn-copy-console" class="sb-btn sb-btn-ghost sb-btn-sm">复制输出</button>
+		</div>
+		<pre id="sb-console-out" class="sb-console">点击上方「运行一键诊断」或切换到「运行日志」查看输出。</pre>
+	</section>
+
+	<!-- Yacd Loopback SSH Tunnel Modal -->
+	<div id="sb-modal" class="sb-modal sb-hidden" role="dialog" aria-modal="true" aria-labelledby="sb-modal-title">
+		<div class="sb-modal-backdrop" id="sb-modal-backdrop"></div>
+		<div class="sb-modal-box">
+			<div class="sb-modal-head">
+				<h3 id="sb-modal-title" class="sb-panel-title">通过 SSH 隧道访问 Yacd 面板</h3>
+				<button type="button" id="sb-modal-close" class="sb-banner-close" aria-label="关闭">&times;</button>
+			</div>
+			<p class="sb-modal-desc">当前配置的 Clash API 仅监听在路由器本机回环地址（更安全）。请在本机终端执行以下命令建立本地端口转发：</p>
+			<div class="sb-cmd-box">
+				<code id="sb-ssh-cmd" class="sb-mono">ssh -N -L 9090:127.0.0.1:9090 root@192.168.1.1</code>
+				<button type="button" id="sb-btn-copy-ssh" class="sb-btn sb-btn-primary sb-btn-sm">复制命令</button>
+			</div>
+			<p class="sb-modal-desc">保持终端窗口运行后，点击下方地址即可打开面板：</p>
+			<div class="sb-modal-foot">
+				<a id="sb-local-yacd-link" href="http://127.0.0.1:9090/ui/" target="_blank" rel="noopener noreferrer" class="sb-btn sb-btn-outline">打开 http://127.0.0.1:9090/ui/</a>
+				<button type="button" id="sb-modal-ok" class="sb-btn sb-btn-secondary">关闭</button>
+			</div>
+		</div>
+	</div>
+</div>
+
+<script src="<%=resource%>/singbox/dashboard.js"></script>
+<%+footer%>

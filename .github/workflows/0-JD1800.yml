@@ -8,9 +8,6 @@ on:
         required: false
         type: boolean
         default: false
-  push:
-    branches:
-      - main
 
 env:
   REPO_URL: https://github.com/LiBwrt/LibWrt.git

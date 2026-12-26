@@ -12,6 +12,7 @@ sbox_load() {
     config_get ENABLED main enabled 0
     config_get MODE main mode tproxy
     config_get CLIENT_IPV6 main client_ipv6 0
+    config_get DNS_REDIRECT main dns_redirect 1
     config_get DATA_MOUNT main data_mount /mnt/mmcblk0p27
     config_get DATA_ROOT main data_root /mnt/mmcblk0p27/sing-box
     config_get DATA_DEVICE main data_device /dev/mmcblk0p27
@@ -45,6 +46,7 @@ sbox_validate() {
     case "$ENABLED" in 0|1) ;; *) sbox_error 'Invalid enabled flag'; return 1 ;; esac
     case "$MODE" in tproxy|tun) ;; *) sbox_error 'Mode must be tproxy or tun'; return 1 ;; esac
     case "$CLIENT_IPV6" in 0|1) ;; *) sbox_error 'Invalid client_ipv6 flag'; return 1 ;; esac
+    case "$DNS_REDIRECT" in 0|1) ;; *) sbox_error 'Invalid dns_redirect flag'; return 1 ;; esac
     case "$UPDATE_ON_BOOT" in 0|1) ;; *) sbox_error 'Invalid update_on_boot flag'; return 1 ;; esac
     local path iface
     for path in "$DATA_MOUNT" "$DATA_ROOT" "$DATA_DEVICE" "$PROG" "$PACKAGED_PROG" "$CONF" "$DIRECT_CONF" "$WORKDIR"; do

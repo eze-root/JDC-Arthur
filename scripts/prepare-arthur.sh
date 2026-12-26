@@ -18,16 +18,18 @@ find "$repo/files" -type f -print | while IFS= read -r path; do
     case "$relative" in
         etc/config/network|etc/config/firewall|etc/config/dropbear|etc/config/fstab|etc/config/singbox|\
         etc/rc.local|etc/crontabs/root|etc/sysupgrade.conf|\
-        etc/init.d/frpc|etc/init.d/sing-box|etc/init.d/sing-box-update|\
-        etc/uci-defaults/98-arthur-profile|etc/uci-defaults/99-singbox|\
-        etc/frp-client/frp-client.sh|\
+        etc/init.d/sing-box|etc/init.d/sing-box-update|\
+        etc/uci-defaults/97-arthur-theme|etc/uci-defaults/98-arthur-profile|etc/uci-defaults/99-singbox|\
         etc/sbox/sbox_tproxy.sh|etc/sbox/sbox_tproxy_start.sh|\
         etc/sbox/sbox_tproxy_stop.sh|etc/sbox/sbox_tun.sh|\
-        usr/lib/singbox/common.sh|usr/libexec/singbox-run|\
+        usr/lib/singbox/common.sh|usr/libexec/singbox-run|usr/libexec/singbox-dns-sync|\
         usr/sbin/singbox-install-config|usr/sbin/singbox-install-core|\
         usr/sbin/singbox-update-config|usr/sbin/arthur-diagnose|\
         usr/share/singbox/direct-ipv4.json|usr/share/singbox/direct-dualstack.json|\
-        usr/lib/lua/luci/controller/singbox.lua|usr/lib/lua/luci/model/cbi/singbox.lua) ;;
+        usr/lib/lua/luci/controller/singbox.lua|usr/lib/lua/luci/model/cbi/singbox.lua|\
+        usr/lib/lua/luci/view/singbox/dashboard.htm|\
+        www/luci-static/resources/singbox/dashboard.css|\
+        www/luci-static/resources/singbox/dashboard.js) ;;
         *) echo "Unexpected overlay file (possible private data): $relative" >&2; exit 1 ;;
     esac
 done
@@ -58,12 +60,16 @@ if [ "$profile" = base ]; then
         "$target/files/etc/sbox/sbox_tun.sh" \
         "$target/files/usr/lib/singbox/common.sh" \
         "$target/files/usr/libexec/singbox-run" \
+        "$target/files/usr/libexec/singbox-dns-sync" \
         "$target/files/usr/sbin/singbox-install-config" \
         "$target/files/usr/sbin/singbox-install-core" \
         "$target/files/usr/sbin/singbox-update-config" \
         "$target/files/usr/lib/lua/luci/controller/singbox.lua" \
         "$target/files/usr/lib/lua/luci/model/cbi/singbox.lua"
-    rm -rf "$target/files/usr/share/singbox"
+    rm -rf \
+        "$target/files/usr/share/singbox" \
+        "$target/files/usr/lib/lua/luci/view/singbox" \
+        "$target/files/www/luci-static/resources/singbox"
 fi
 # Windows checkouts may lack executable bits or contain CRLF.
 find "$target/files/etc/init.d" "$target/files/etc/sbox" \

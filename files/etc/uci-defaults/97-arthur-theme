@@ -1,0 +1,49 @@
+#!/bin/sh
+# Apply clean Argon theme, Chinese LuCI defaults, and hostname/timezone on first boot.
+set -eu
+
+if [ -d /www/luci-static/argon ]; then
+    [ -f /etc/config/argon ] || touch /etc/config/argon
+    if ! uci -q get argon.@global[0] >/dev/null 2>&1; then
+        uci add argon global >/dev/null
+    fi
+    uci -q batch <<'EOF'
+set argon.@global[0].login_style='classic'
+set argon.@global[0].primary='#3b82f6'
+set argon.@global[0].dark_primary='#6366f1'
+set argon.@global[0].dark_primary_mode='custom'
+set argon.@global[0].dark_glass_mode='inherit'
+set argon.@global[0].blur='12'
+set argon.@global[0].blur_dark='12'
+set argon.@global[0].transparency='0.35'
+set argon.@global[0].transparency_dark='0.45'
+set argon.@global[0].mode='normal'
+set argon.@global[0].online_wallpaper='none'
+EOF
+    uci commit argon
+
+    if ! uci -q get luci.themes >/dev/null 2>&1; then
+        uci set luci.themes='internal'
+    fi
+    uci set luci.themes.Argon='/luci-static/argon'
+    uci set luci.main.mediaurlbase='/luci-static/argon'
+fi
+
+uci set luci.main.lang='zh_cn'
+uci commit luci
+
+cur_host=$(uci -q get system.@system[0].hostname 2>/dev/null || true)
+case "$cur_host" in
+    ''|OpenWrt|ImmortalWrt|LibWrt|LiBwrt)
+        uci set system.@system[0].hostname='JDC-Arthur'
+        ;;
+esac
+
+cur_zone=$(uci -q get system.@system[0].zonename 2>/dev/null || true)
+if [ -z "$cur_zone" ] || [ "$cur_zone" = 'UTC' ]; then
+    uci set system.@system[0].zonename='Asia/Shanghai'
+    uci set system.@system[0].timezone='CST-8'
+fi
+uci commit system
+
+exit 0

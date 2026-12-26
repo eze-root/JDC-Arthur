@@ -1,0 +1,129 @@
+#!/bin/sh
+# Idempotent, crash-safe dnsmasq <-> sing-box (127.0.0.1:1053) DNS redirect helper.
+set -eu
+. /usr/lib/singbox/common.sh
+
+STATE=/var/run/singbox-dns.state
+UPSTREAM='127.0.0.1#1053'
+
+dns_port_listening() {
+    if command -v ss >/dev/null 2>&1; then
+        ss -H -4 -lnu 'sport = :1053' 2>/dev/null |
+            grep -Eq '(^|[[:space:]])(127\.0\.0\.1|0\.0\.0\.0|\*):1053([[:space:]]|$)' && return 0
+    fi
+    if command -v netstat >/dev/null 2>&1; then
+        netstat -lnu 2>/dev/null |
+            grep -Eq '(^|[[:space:]])(127\.0\.0\.1|0\.0\.0\.0):1053([[:space:]]|$)' && return 0
+    fi
+    return 1
+}
+
+do_restore() {
+    [ -f "$STATE" ] || return 0
+    had_noresolv=0
+    prev_noresolv=
+    had_cachesize=0
+    prev_cachesize=
+    prev_servers=
+    while IFS='=' read -r key val; do
+        case "$key" in
+            had_noresolv) had_noresolv=$val ;;
+            prev_noresolv) prev_noresolv=$val ;;
+            had_cachesize) had_cachesize=$val ;;
+            prev_cachesize) prev_cachesize=$val ;;
+            prev_servers) prev_servers=$val ;;
+        esac
+    done < "$STATE"
+
+    if [ "$had_noresolv" = 1 ] && [ -n "$prev_noresolv" ]; then
+        uci set "dhcp.@dnsmasq[0].noresolv=$prev_noresolv"
+    else
+        uci -q delete 'dhcp.@dnsmasq[0].noresolv' || true
+    fi
+    if [ "$had_cachesize" = 1 ] && [ -n "$prev_cachesize" ]; then
+        uci set "dhcp.@dnsmasq[0].cachesize=$prev_cachesize"
+    else
+        uci -q delete 'dhcp.@dnsmasq[0].cachesize' || true
+    fi
+    uci -q delete 'dhcp.@dnsmasq[0].server' || true
+    for srv in $prev_servers; do
+        uci add_list "dhcp.@dnsmasq[0].server=$srv"
+    done
+    uci commit dhcp
+    /etc/init.d/dnsmasq restart >/dev/null 2>&1 || /etc/init.d/dnsmasq reload >/dev/null 2>&1 || true
+    rm -f "$STATE"
+    return 0
+}
+
+do_apply() {
+    sbox_load
+    case "$DNS_REDIRECT" in
+        1) ;;
+        *)
+            do_restore
+            return 0
+            ;;
+    esac
+    if ! dns_port_listening; then
+        do_restore
+        return 0
+    fi
+
+    cur_noresolv=$(uci -q get 'dhcp.@dnsmasq[0].noresolv' 2>/dev/null || true)
+    cur_cachesize=$(uci -q get 'dhcp.@dnsmasq[0].cachesize' 2>/dev/null || true)
+    cur_servers=$(uci -q get 'dhcp.@dnsmasq[0].server' 2>/dev/null || true)
+
+    if [ -f "$STATE" ]; then
+        if [ "$cur_noresolv" = 1 ] && [ "$cur_servers" = "$UPSTREAM" ] && [ "$cur_cachesize" = 0 ]; then
+            return 0
+        fi
+    else
+        # Respect an existing manual dnsmasq -> 127.0.0.1#1053 configuration.
+        if [ "$cur_noresolv" = 1 ] && [ "$cur_servers" = "$UPSTREAM" ]; then
+            return 0
+        fi
+        had_noresolv=0
+        prev_noresolv=
+        if prev_noresolv=$(uci -q get 'dhcp.@dnsmasq[0].noresolv' 2>/dev/null); then
+            had_noresolv=1
+        fi
+        had_cachesize=0
+        prev_cachesize=
+        if prev_cachesize=$(uci -q get 'dhcp.@dnsmasq[0].cachesize' 2>/dev/null); then
+            had_cachesize=1
+        fi
+        umask 077
+        mkdir -p "$(dirname "$STATE")"
+        pending=$(mktemp "$(dirname "$STATE")/.singbox-dns.XXXXXX")
+        cat > "$pending" <<EOF
+had_noresolv=$had_noresolv
+prev_noresolv=$prev_noresolv
+had_cachesize=$had_cachesize
+prev_cachesize=$prev_cachesize
+prev_servers=$cur_servers
+EOF
+        chmod 600 "$pending"
+        mv -f "$pending" "$STATE"
+    fi
+
+    uci set 'dhcp.@dnsmasq[0].noresolv=1'
+    uci -q delete 'dhcp.@dnsmasq[0].server' || true
+    uci add_list "dhcp.@dnsmasq[0].server=$UPSTREAM"
+    uci set 'dhcp.@dnsmasq[0].cachesize=0'
+    uci commit dhcp
+    if ! /etc/init.d/dnsmasq restart >/dev/null 2>&1; then
+        do_restore || true
+        sbox_error 'dnsmasq restart failed; rolled back DNS redirect'
+        return 1
+    fi
+    return 0
+}
+
+case "${1:-}" in
+    apply) do_apply ;;
+    restore) do_restore ;;
+    *)
+        echo 'Usage: singbox-dns-sync {apply|restore}' >&2
+        exit 2
+        ;;
+esac
